@@ -39,11 +39,21 @@ jobs:
             echo "version=${INPUT_VERSION#v}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          tag="$(curl -fsSL \
+          resp="$(curl -sSL -w '\n%{http_code}' \
             -H 'Accept: application/vnd.github+json' \
             -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-            'https://api.github.com/repos/grayslawson/osprey/releases?per_page=20' \
-            | python3 -c 'import json,sys; rs=[r for r in json.load(sys.stdin) if not r["draft"] and not r["prerelease"]]; print(rs[0]["tag_name"] if rs else "")')"
+            'https://api.github.com/repos/grayslawson/osprey/releases/latest')"
+          code="${resp##*$'\n'}"
+          body="${resp%$'\n'*}"
+          if [ "$code" = "404" ]; then
+            echo 'No final release yet; the feed stays where it is.' >&2
+            exit 0
+          fi
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+            echo "GitHub API returned HTTP $code" >&2
+            exit 1
+          fi
+          tag="$(printf '%s' "$body" | python3 -c 'import json,sys; r=json.load(sys.stdin); print("" if r.get("draft") or r.get("prerelease") else r.get("tag_name", ""))')"
           if [ -z "$tag" ]; then
             echo 'No final release yet; the feed stays where it is.' >&2
             exit 0
